@@ -152,9 +152,9 @@
 
 	{#if board.partialErrors.length}
 		<p class="notice">
-			Some games may be missing — the
+			The latest
 			{board.partialErrors.map((error) => error.subdivision.toUpperCase()).join(' and ')}
-			request to ESPN failed.
+			request to ESPN failed — some games may be out of date or missing.
 		</p>
 	{/if}
 

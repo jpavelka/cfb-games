@@ -12,6 +12,9 @@ export const ALL_SUBDIVISIONS: readonly Subdivision[] = ['fbs', 'fcs'];
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
+/** Pause before a division's single retry in `fetchMergedScoreboard`. */
+const RETRY_DELAY_MS = 1_000;
+
 /**
  * Which week to ask for. Omit every field and ESPN returns the *current* week —
  * that is the only correct way to determine "now". Never compute dates locally.
@@ -159,7 +162,8 @@ export function mergeScoreboards(
 }
 
 /**
- * Fetch every division in parallel and merge the results.
+ * Fetch every division in parallel and merge the results, retrying a failed
+ * request once.
  *
  * Only throws if *all* requests fail; a single division failing is reported through
  * `partialErrors` so the UI can show the games it does have.
@@ -175,7 +179,12 @@ export async function fetchMergedScoreboard(
 	const { subdivisions = ALL_SUBDIVISIONS, ...fetchOptions } = options;
 
 	const settled = await Promise.allSettled(
-		subdivisions.map((subdivision) => fetchScoreboard(subdivision, query, fetchOptions))
+		subdivisions.map((subdivision) =>
+			fetchScoreboard(subdivision, query, fetchOptions).catch(async () => {
+				await new Promise((done) => setTimeout(done, RETRY_DELAY_MS));
+				return fetchScoreboard(subdivision, query, fetchOptions);
+			})
+		)
 	);
 
 	const succeeded: Array<{ subdivision: Subdivision; response: EspnScoreboardResponse }> = [];

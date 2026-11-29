@@ -1,4 +1,9 @@
-import type { Game } from '../src/lib/game/types';
+import type { Game, GameStatus } from '../src/lib/game/types';
+
+/** The only parts of a game that scheduling reads — satisfied by `Game` and `StoredGame` alike. */
+type SchedulableGame = Pick<Game, 'kickoff'> & {
+	status: Pick<GameStatus, 'state' | 'period' | 'displayClock'>;
+};
 
 /**
  * Pure port of the old repo's `tasks/schedule_next_task.py::games()`. Given one
@@ -25,7 +30,7 @@ const WAITING_BUFFER_MS = 5 * MINUTE_MS;
  * polling tightly than wait for the next slow "pre" check to notice kickoff happened.
  * Mirrors the old code's `actualStatusState` patch.
  */
-function effectiveState(game: Game, now: Date): 'pre' | 'in' | 'post' {
+function effectiveState(game: SchedulableGame, now: Date): 'pre' | 'in' | 'post' {
 	if (game.status.state === 'pre' && game.kickoff.getTime() <= now.getTime()) return 'in';
 	return game.status.state;
 }
@@ -155,7 +160,7 @@ function delayUntilNextStart(nextKickoff: Date, now: Date): number {
 }
 
 /** Old code's period/clock tiers for a currently-live week. */
-function liveDelayMs(games: readonly Game[], now: Date): number {
+function liveDelayMs(games: readonly SchedulableGame[], now: Date): number {
 	const liveGames = games.filter((game) => effectiveState(game, now) === 'in');
 	const maxPeriod = Math.max(0, ...liveGames.map((game) => game.status.period ?? 0));
 
@@ -185,7 +190,7 @@ function liveDelayMs(games: readonly Game[], now: Date): number {
  *   independent).
  * @param now Injectable for tests; defaults to the real clock.
  */
-export function computeNextRefreshDelayMs(games: readonly Game[], now: Date = new Date()): number {
+export function computeNextRefreshDelayMs(games: readonly SchedulableGame[], now: Date = new Date()): number {
 	// No games at all, or nothing left pregame/live (i.e. everything's finished) —
 	// nothing to poll for tomorrow, so back off all the way to the closest Monday.
 	if (games.length === 0) {

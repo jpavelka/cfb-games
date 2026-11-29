@@ -5,7 +5,6 @@ import { toScoreboard } from '../src/lib/game/transform';
 import { sortGames } from '../src/lib/game/sort';
 import { POSTSEASON, REGULAR_SEASON, weekSlug } from '../src/lib/game/weeks';
 import { applyBettingFallback, hasUsefulLine } from '../src/lib/game/bettingFallback';
-import type { Game } from '../src/lib/game/types';
 import {
 	saveWeekScoreboard,
 	loadWeekScoreboard,
@@ -27,6 +26,7 @@ import {
 } from './tasks';
 import { computeNextRefreshDelayMs } from './reschedule';
 import { preservePregameOdds } from './preserveOdds';
+import { preserveFailedDivisions } from './preserveFailedDivisions';
 import { preserveLiveWinProbability } from './preserveWinProbability';
 import { mergeCfbdBetting } from './cfbdBetting';
 import { fetchCfbdBetting } from './cfbdClient';
@@ -75,18 +75,41 @@ function clampToCutoff(delayMs: number, rescheduleCutoff: string | undefined, no
 }
 
 /**
+ * After a failure, retry within `ERROR_BACKOFF_MS` — or sooner, if the games we do
+ * have call for it. No games at all after a failure says nothing about the week.
+ */
+function nextDelayMs(
+	games: Parameters<typeof computeNextRefreshDelayMs>[0],
+	failed: boolean,
+	now: number
+): number {
+	if (failed && games.length === 0) return ERROR_BACKOFF_MS;
+	const delayMs = computeNextRefreshDelayMs(games, new Date(now));
+	return failed ? Math.min(delayMs, ERROR_BACKOFF_MS) : delayMs;
+}
+
+/**
  * Fetch + store one week, then (if `reschedule`) enqueue the next check for that
  * same week. Wrapped so a failure in the fetch/store step still reschedules — an
  * unhandled error here would otherwise kill this week's chain permanently.
  */
 async function refreshWeek(payload: RefreshWeekPayload): Promise<void> {
 	const { seasonType, week, reschedule, rescheduleCutoff } = payload;
-	let games: Game[] = [];
+	let games: Parameters<typeof computeNextRefreshDelayMs>[0] = [];
+	/** The whole refresh failed, or one division's ESPN request did. */
 	let failed = false;
 
 	try {
 		const merged = await fetchMergedScoreboard({ week, seasonType });
 		const board = toScoreboard(merged);
+		const failedDivisions = merged.partialErrors.map((partial) => partial.subdivision);
+		if (failedDivisions.length) {
+			failed = true;
+			console.error(
+				`refresh-week partial failure for seasonType=${seasonType} week=${week}`,
+				merged.partialErrors
+			);
+		}
 
 		const weekKey: WeekKey = { seasonYear: payload.seasonYear, seasonType, week };
 		// Two GCS reads, no third-party network calls — deliberately kept off this
@@ -104,7 +127,8 @@ async function refreshWeek(payload: RefreshWeekPayload): Promise<void> {
 			loadBettingFile(weekKey)
 		]);
 
-		let mergedGames = preservePregameOdds(board.games, previous?.games);
+		const preserved = preserveFailedDivisions(board.games, previous?.games, failedDivisions);
+		let mergedGames = preservePregameOdds(preserved.games, previous?.games);
 		// ESPN doesn't compute a win-probability value for every play (PATs
 		// consistently lack it, and some games' situation goes fully empty for a
 		// poll or two even while live) — keep the last-known live number rather
@@ -119,7 +143,7 @@ async function refreshWeek(payload: RefreshWeekPayload): Promise<void> {
 			}));
 		}
 		board.games = sortGames(mergedGames);
-		games = board.games;
+		games = [...board.games, ...preserved.carried];
 
 		// Same delay this refresh is about to reschedule itself with (computed again,
 		// moments later, down below) — stored here so the file records when the next
@@ -127,12 +151,12 @@ async function refreshWeek(payload: RefreshWeekPayload): Promise<void> {
 		let nextRefreshAt: Date | undefined;
 		if (reschedule) {
 			const now = Date.now();
-			const delayMs = clampToCutoff(computeNextRefreshDelayMs(games, new Date(now)), rescheduleCutoff, now);
+			const delayMs = clampToCutoff(nextDelayMs(games, failed, now), rescheduleCutoff, now);
 			if (delayMs !== null) nextRefreshAt = new Date(now + delayMs);
 		}
 
 		const knownTeamIds = await getKnownTeamIds(payload.seasonYear);
-		await saveWeekScoreboard(weekKey, board, knownTeamIds, nextRefreshAt);
+		await saveWeekScoreboard(weekKey, board, knownTeamIds, nextRefreshAt, preserved.carried);
 	} catch (error) {
 		failed = true;
 		console.error(`refresh-week failed for seasonType=${seasonType} week=${week}`, error);
@@ -141,11 +165,7 @@ async function refreshWeek(payload: RefreshWeekPayload): Promise<void> {
 	if (!reschedule) return;
 
 	const now = Date.now();
-	const delayMs = clampToCutoff(
-		failed ? ERROR_BACKOFF_MS : computeNextRefreshDelayMs(games, new Date(now)),
-		rescheduleCutoff,
-		now
-	);
+	const delayMs = clampToCutoff(nextDelayMs(games, failed, now), rescheduleCutoff, now);
 	if (delayMs === null) return; // past the cutoff: let this chain end.
 
 	await enqueueRefreshTask(payload, delayMs);
@@ -198,7 +218,10 @@ async function refreshBetting(): Promise<{
 	);
 
 	const weekKey: WeekKey = { seasonYear: merged.season.year, seasonType: merged.season.type, week: merged.week.number };
-	await saveBettingFile(weekKey, betting);
+	// A failed division's games weren't back-filled above, so start from the last
+	// saved file rather than dropping what it already had for them.
+	const previousBetting = merged.partialErrors.length ? await loadBettingFile(weekKey) : null;
+	await saveBettingFile(weekKey, { ...previousBetting, ...betting });
 
 	return { ...weekKey, gamesCovered: Object.keys(betting).length, backfilled };
 }

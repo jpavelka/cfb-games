@@ -2,7 +2,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { Storage } from '@google-cloud/storage';
 import type { BettingFallbackEntry } from '../src/lib/game/bettingFallback';
 import type { Scoreboard } from '../src/lib/game/types';
-import { toStoredScoreboard, type StoredScoreboard } from '../src/lib/game/storedScoreboard';
+import { toStoredScoreboard, type StoredGame, type StoredScoreboard } from '../src/lib/game/storedScoreboard';
 
 /**
  * Public-read GCS bucket the static frontend fetches these files from directly —
@@ -71,7 +71,9 @@ export async function saveWeekScoreboard(
 	key: WeekKey,
 	board: Scoreboard,
 	knownTeamIds: Set<string>,
-	nextRefreshAt?: Date
+	nextRefreshAt?: Date,
+	/** Already-stored games to keep alongside `board`'s — see `preserveFailedDivisions.ts`. */
+	carriedGames: StoredGame[] = []
 ): Promise<void> {
 	const file = bucket().file(weekFileName(key));
 	// Only what's actually used by the UI gets written — see storedScoreboard.ts for
@@ -84,7 +86,9 @@ export async function saveWeekScoreboard(
 	// Stored gzipped (~90% smaller for a full week's games) since the frontend fetches
 	// this straight from GCS every 10s during a live game — every browser decompresses
 	// `Content-Encoding: gzip` transparently, no client changes needed.
-	const json = JSON.stringify(toStoredScoreboard(board, knownTeamIds, nextRefreshAt));
+	const stored = toStoredScoreboard(board, knownTeamIds, nextRefreshAt);
+	stored.games.push(...carriedGames);
+	const json = JSON.stringify(stored);
 	await file.save(gzipSync(json), {
 		contentType: 'application/json',
 		metadata: {
