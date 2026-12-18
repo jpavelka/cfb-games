@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<link rel="icon" href="/cfb-games/favicon.svg" type="image/svg+xml" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="text-scale" content="scale" />
+		<script>
+			(function () {
+				try {
+					var raw = localStorage.getItem('cfb:settings');
+					var theme = raw ? JSON.parse(raw).theme : null;
+					if (theme === 'light' || theme === 'dark') {
+						document.documentElement.setAttribute('data-theme', theme);
+					}
+				} catch (e) {}
+			})();
+		</script>
+		<link href="/cfb-games/_app/immutable/entry/start.B9kXdP-V.js" rel="modulepreload">
+		<link href="/cfb-games/_app/immutable/chunks/DPcFq6yc.js" rel="modulepreload">
+		<link href="/cfb-games/_app/immutable/chunks/Cfp-6Wxv.js" rel="modulepreload">
+		<link href="/cfb-games/_app/immutable/entry/app.BgL2uPMf.js" rel="modulepreload">
+		<link href="/cfb-games/_app/immutable/chunks/Czm9rQs8.js" rel="modulepreload">
+		<link href="/cfb-games/_app/immutable/chunks/xihTtKlq.js" rel="modulepreload">
+		<link href="/cfb-games/_app/immutable/nodes/0.BB08E-Mr.js" rel="modulepreload">
+		<link href="/cfb-games/_app/immutable/chunks/Do6cfI_y.js" rel="modulepreload">
+		<link href="/cfb-games/_app/immutable/chunks/BqIDwDpm.js" rel="modulepreload">
+		<link href="/cfb-games/_app/immutable/chunks/CZ0O49-8.js" rel="modulepreload">
+		
+		<link href="/cfb-games/_app/immutable/assets/0.Be4x-6-H.css" rel="stylesheet">
+	</head>
+	<body data-sveltekit-preload-data="hover">
+		<div style="display: contents">
+			<script>
+				{
+					__sveltekit_6twjh6 = {
+						base: "/cfb-games",
+						assets: "/cfb-games"
+					};
+
+					const element = document.currentScript.parentElement;
+
+					Promise.all([
+						import("/cfb-games/_app/immutable/entry/start.B9kXdP-V.js"),
+						import("/cfb-games/_app/immutable/entry/app.BgL2uPMf.js")
+					]).then(([kit, app]) => {
+						kit.start(app, element);
+					});
+				}
+			</script>
+		</div>
+	</body>
+</html>
