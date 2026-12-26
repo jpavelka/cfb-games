@@ -1,0 +1,1 @@
+import{C as e,E as t}from"./C_LK8iR8.js";import{t as n}from"./Czm9rQs8.js";function r(e,n=new Date){return t(n)<=e?`week0`:`week1`}function i(t,r,i){let a=i===n;return{...t,games:t.games.filter(t=>e(t)<=r===a),week:{...t.week,label:a?`Week 0`:`Week 1`,weekNumber:a?0:t.week.weekNumber,slug:i}}}export{i as n,r as t};
