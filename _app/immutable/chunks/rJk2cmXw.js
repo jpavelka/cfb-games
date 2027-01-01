@@ -1,0 +1,1 @@
+import{c as e}from"./DmLS1ZSe.js";function t(t,n){throw new e(t,n)}export{t};
